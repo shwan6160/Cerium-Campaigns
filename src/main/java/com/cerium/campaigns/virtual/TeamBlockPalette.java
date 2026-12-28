@@ -38,6 +38,30 @@ public final class TeamBlockPalette {
         };
     }
 
+    public static TeamColor fromDyeColor(DyeColor dye) {
+        if (dye == null) {
+            return TeamColor.WHITE;
+        }
+        return switch (dye) {
+            case WHITE -> TeamColor.WHITE;
+            case ORANGE -> TeamColor.ORANGE;
+            case MAGENTA -> TeamColor.MAGENTA;
+            case LIGHT_BLUE -> TeamColor.LIGHT_BLUE;
+            case YELLOW -> TeamColor.YELLOW;
+            case LIME -> TeamColor.LIME;
+            case PINK -> TeamColor.PINK;
+            case GRAY -> TeamColor.GRAY;
+            case LIGHT_GRAY -> TeamColor.LIGHT_GRAY;
+            case CYAN -> TeamColor.CYAN;
+            case PURPLE -> TeamColor.PURPLE;
+            case BLUE -> TeamColor.BLUE;
+            case BROWN -> TeamColor.BROWN;
+            case GREEN -> TeamColor.GREEN;
+            case RED -> TeamColor.RED;
+            case BLACK -> TeamColor.BLACK;
+        };
+    }
+
     public static BlockState coreConcrete(TeamColor color) {
         return Blocks.CONCRETE.pick(toDyeColor(color)).defaultBlockState();
     }

@@ -8,6 +8,7 @@ import com.cerium.campaigns.storage.JsonCampaignStorage;
 import com.cerium.campaigns.virtual.PoIBeaconRenderer;
 import com.cerium.campaigns.virtual.VirtualEntityManager;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -19,6 +20,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Optional;
 
 /**
@@ -32,13 +34,18 @@ public final class CeriumCampaignsMod implements ModInitializer {
     private static final long AUTO_SAVE_INTERVAL_TICKS = 20L * 60L; // 60 seconds
     private static final long VIRTUAL_SYNC_INTERVAL_TICKS = 5L;     // 0.25 seconds
     private static final long BEACON_BLINK_INTERVAL_TICKS = 10L;    // 0.5 seconds
+    private static final long SUPPLY_POLL_INTERVAL_TICKS = 20L;     // 1 second
 
     private static CampaignManager campaignManager;
     private static VirtualEntityManager virtualEntityManager;
     private static PoIBeaconRenderer beaconRenderer;
+    private static SupplyChestService supplyChestService;
 
     @Override
     public void onInitialize() {
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
+                CampaignCommands.register(dispatcher));
+
         ServerLifecycleEvents.SERVER_STARTED.register(this::onServerStarted);
         ServerLifecycleEvents.SERVER_STOPPING.register(this::onServerStopping);
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
@@ -72,6 +79,10 @@ public final class CeriumCampaignsMod implements ModInitializer {
         return Optional.ofNullable(beaconRenderer);
     }
 
+    public static Optional<SupplyChestService> supplyChestService() {
+        return Optional.ofNullable(supplyChestService);
+    }
+
     private void onServerStarted(MinecraftServer server) {
         Path worldRoot = server.getWorldPath(LevelResource.ROOT);
         Path campaignsDir = JsonCampaignStorage.resolveCampaignsDirectory(worldRoot);
@@ -95,6 +106,7 @@ public final class CeriumCampaignsMod implements ModInitializer {
 
         VirtualEntityManager vem = new VirtualEntityManager();
         PoIBeaconRenderer renderer = new PoIBeaconRenderer(vem);
+        SupplyChestService supplyService = new SupplyChestService();
 
         scheduler.scheduleRepeating(TaskScope.GLOBAL, AUTO_SAVE_INTERVAL_TICKS, AUTO_SAVE_INTERVAL_TICKS, () -> {
             try {
@@ -114,9 +126,13 @@ public final class CeriumCampaignsMod implements ModInitializer {
 
         scheduler.scheduleRepeating(TaskScope.GLOBAL, 1L, VIRTUAL_SYNC_INTERVAL_TICKS, () -> vem.tick(server));
 
+        scheduler.scheduleRepeating(TaskScope.GLOBAL, SUPPLY_POLL_INTERVAL_TICKS, SUPPLY_POLL_INTERVAL_TICKS, () ->
+                supplyService.tickPeriodicSync(server, manager, Instant.now().getEpochSecond()));
+
         campaignManager = manager;
         virtualEntityManager = vem;
         beaconRenderer = renderer;
+        supplyChestService = supplyService;
     }
 
     private void onServerTick(MinecraftServer server) {
@@ -133,6 +149,7 @@ public final class CeriumCampaignsMod implements ModInitializer {
 
         beaconRenderer = null;
         virtualEntityManager = null;
+        supplyChestService = null;
         campaignManager = null;
 
         if (renderer != null) {
