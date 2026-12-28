@@ -5,9 +5,13 @@ import com.cerium.campaigns.core.scheduler.TaskScope;
 import com.cerium.campaigns.core.scheduler.TickScheduler;
 import com.cerium.campaigns.storage.CampaignJsonCodec;
 import com.cerium.campaigns.storage.JsonCampaignStorage;
+import com.cerium.campaigns.virtual.PoIBeaconRenderer;
+import com.cerium.campaigns.virtual.VirtualEntityManager;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
@@ -26,19 +30,46 @@ public final class CeriumCampaignsMod implements ModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
     private static final long AUTO_SAVE_INTERVAL_TICKS = 20L * 60L; // 60 seconds
+    private static final long VIRTUAL_SYNC_INTERVAL_TICKS = 5L;     // 0.25 seconds
+    private static final long BEACON_BLINK_INTERVAL_TICKS = 10L;    // 0.5 seconds
 
     private static CampaignManager campaignManager;
+    private static VirtualEntityManager virtualEntityManager;
+    private static PoIBeaconRenderer beaconRenderer;
 
     @Override
     public void onInitialize() {
         ServerLifecycleEvents.SERVER_STARTED.register(this::onServerStarted);
         ServerLifecycleEvents.SERVER_STOPPING.register(this::onServerStopping);
         ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
+
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            VirtualEntityManager vem = virtualEntityManager;
+            if (vem != null) {
+                vem.onPlayerDisconnect(handler.player.getUUID());
+            }
+        });
+
+        ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> {
+            VirtualEntityManager vem = virtualEntityManager;
+            if (vem != null) {
+                vem.onPlayerChangeDimension(player);
+            }
+        });
+
         LOGGER.info("Cerium Campaigns initialized.");
     }
 
     public static Optional<CampaignManager> campaignManager() {
         return Optional.ofNullable(campaignManager);
+    }
+
+    public static Optional<VirtualEntityManager> virtualEntityManager() {
+        return Optional.ofNullable(virtualEntityManager);
+    }
+
+    public static Optional<PoIBeaconRenderer> beaconRenderer() {
+        return Optional.ofNullable(beaconRenderer);
     }
 
     private void onServerStarted(MinecraftServer server) {
@@ -62,6 +93,9 @@ public final class CeriumCampaignsMod implements ModInitializer {
             LOGGER.error("Failed to scan campaign storage directory {}", campaignsDir, e);
         }
 
+        VirtualEntityManager vem = new VirtualEntityManager();
+        PoIBeaconRenderer renderer = new PoIBeaconRenderer(vem);
+
         scheduler.scheduleRepeating(TaskScope.GLOBAL, AUTO_SAVE_INTERVAL_TICKS, AUTO_SAVE_INTERVAL_TICKS, () -> {
             try {
                 int saved = manager.saveAllDirty();
@@ -73,7 +107,16 @@ public final class CeriumCampaignsMod implements ModInitializer {
             }
         });
 
+        scheduler.scheduleRepeating(TaskScope.GLOBAL, 1L, BEACON_BLINK_INTERVAL_TICKS, () -> {
+            renderer.toggleBlinkPhase();
+            renderer.sync(server, manager);
+        });
+
+        scheduler.scheduleRepeating(TaskScope.GLOBAL, 1L, VIRTUAL_SYNC_INTERVAL_TICKS, () -> vem.tick(server));
+
         campaignManager = manager;
+        virtualEntityManager = vem;
+        beaconRenderer = renderer;
     }
 
     private void onServerTick(MinecraftServer server) {
@@ -84,12 +127,24 @@ public final class CeriumCampaignsMod implements ModInitializer {
     }
 
     private void onServerStopping(MinecraftServer server) {
+        PoIBeaconRenderer renderer = beaconRenderer;
+        VirtualEntityManager vem = virtualEntityManager;
         CampaignManager manager = campaignManager;
+
+        beaconRenderer = null;
+        virtualEntityManager = null;
         campaignManager = null;
+
+        if (renderer != null) {
+            renderer.clear(server);
+        }
+        if (vem != null) {
+            vem.unregisterAll(server);
+        }
         if (manager != null) {
             try {
                 manager.shutdown();
-                LOGGER.info("Saved campaigns and shut down Cerium Campaigns scheduler.");
+                LOGGER.info("Saved campaigns and shut down Cerium Campaigns.");
             } catch (IOException e) {
                 LOGGER.error("Error while saving campaigns on server shutdown", e);
             }
