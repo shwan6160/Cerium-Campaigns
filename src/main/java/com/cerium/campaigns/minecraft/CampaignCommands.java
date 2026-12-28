@@ -178,7 +178,7 @@ public final class CampaignCommands {
                                 .then(Commands.argument("color", StringArgument.word())
                                         .suggests(SUGGEST_COLORS)
                                         .executes(ctx -> createTeam(ctx, StringArgument.getString(ctx, "teamId")))
-                                        .then(Commands.argument("displayName", StringArgument.greedyString())
+                                        .then(Commands.argument("displayName", StringArgument.string())
                                                 .executes(ctx -> createTeam(ctx, StringArgument.getString(ctx, "displayName")))))))
                 .then(Commands.literal("remove").requires(CAN_MANAGE_TEAMS)
                         .then(Commands.argument("teamId", StringArgument.word())
@@ -557,14 +557,24 @@ public final class CampaignCommands {
         CampaignManager manager = requireManager();
         Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
         String poiId = StringArgument.getString(ctx, "poiId");
+        return executeAddSupplyChest(ctx.getSource(), manager, campaign, poiId, explicitPos);
+    }
+
+    static int executeAddSupplyChest(
+            CommandSourceStack source,
+            CampaignManager manager,
+            Campaign campaign,
+            String poiId,
+            BlockPos explicitPos
+    ) throws CommandSyntaxException {
         PoI poi = campaign.getPoI(poiId).orElseThrow(() -> error("존재하지 않는 거점입니다: " + poiId));
-        if (!CampaignPermissions.canManagePoiSupply(ctx.getSource(), campaign, poi)) {
+        if (!CampaignPermissions.canManagePoiSupply(source, campaign, poi)) {
             throw error("본인 진영이 소유한 거점의 보급고만 지정할 수 있습니다.");
         }
         SupplyChestService supplyService = requireSupplyService();
 
-        ServerLevel level = ctx.getSource().getLevel();
-        BlockPos pos = explicitPos != null ? explicitPos : resolveTargetedBlockPos(ctx.getSource());
+        ServerLevel level = source.getLevel();
+        BlockPos pos = explicitPos != null ? explicitPos : resolveTargetedBlockPos(source);
         if (!supplyService.isValidSupplyContainer(level, pos)) {
             String blockName = level.getBlockState(pos).getBlock().getName().getString();
             throw error("해당 좌표(" + pos.toShortString() + ", " + blockName + ")에 유효한 바닐라 컨테이너(상자/통)가 없습니다.");
@@ -576,7 +586,7 @@ public final class CampaignCommands {
                 throw error("이미 연결된 보급고입니다: " + pos.toShortString());
             }
             saveSilently(manager);
-            ctx.getSource().sendSuccess(() -> Component.literal(
+            source.sendSuccess(() -> Component.literal(
                     "거점 '" + poiId + "'에 보급고(" + pos.toShortString() + ")를 연결했습니다."
             ).withStyle(ChatFormatting.GREEN), true);
             return 1;
@@ -589,13 +599,23 @@ public final class CampaignCommands {
         CampaignManager manager = requireManager();
         Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
         String poiId = StringArgument.getString(ctx, "poiId");
+        return executeRemoveSupplyChest(ctx.getSource(), manager, campaign, poiId, explicitPos);
+    }
+
+    static int executeRemoveSupplyChest(
+            CommandSourceStack source,
+            CampaignManager manager,
+            Campaign campaign,
+            String poiId,
+            BlockPos explicitPos
+    ) throws CommandSyntaxException {
         PoI poi = campaign.getPoI(poiId).orElseThrow(() -> error("존재하지 않는 거점입니다: " + poiId));
-        if (!CampaignPermissions.canManagePoiSupply(ctx.getSource(), campaign, poi)) {
+        if (!CampaignPermissions.canManagePoiSupply(source, campaign, poi)) {
             throw error("본인 진영이 소유한 거점의 보급고만 해제할 수 있습니다.");
         }
 
-        ServerLevel level = ctx.getSource().getLevel();
-        BlockPos pos = explicitPos != null ? explicitPos : resolveTargetedBlockPos(ctx.getSource());
+        ServerLevel level = source.getLevel();
+        BlockPos pos = explicitPos != null ? explicitPos : resolveTargetedBlockPos(source);
         BlockCoord coord = new BlockCoord(level.dimension().identifier().toString(), pos.getX(), pos.getY(), pos.getZ());
 
         try {
@@ -603,7 +623,7 @@ public final class CampaignCommands {
                 throw error("연결되지 않은 보급고 좌표입니다: " + pos.toShortString());
             }
             saveSilently(manager);
-            ctx.getSource().sendSuccess(() -> Component.literal(
+            source.sendSuccess(() -> Component.literal(
                     "거점 '" + poiId + "'에서 보급고(" + pos.toShortString() + ") 연결을 해제했습니다."
             ).withStyle(ChatFormatting.YELLOW), true);
             return 1;
@@ -616,19 +636,28 @@ public final class CampaignCommands {
         CampaignManager manager = requireManager();
         Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
         String poiId = StringArgument.getString(ctx, "poiId");
+        return executeSyncSupply(ctx.getSource(), manager, campaign, poiId);
+    }
+
+    static int executeSyncSupply(
+            CommandSourceStack source,
+            CampaignManager manager,
+            Campaign campaign,
+            String poiId
+    ) throws CommandSyntaxException {
         PoI poi = campaign.getPoI(poiId).orElseThrow(() -> error("존재하지 않는 거점입니다: " + poiId));
-        if (!CampaignPermissions.canManagePoiSupply(ctx.getSource(), campaign, poi)) {
+        if (!CampaignPermissions.canManagePoiSupply(source, campaign, poi)) {
             throw error("본인 진영이 소유한 거점의 보급고만 동기화할 수 있습니다.");
         }
         ConquestPoint cp = poi.conquestPoint()
                 .orElseThrow(() -> error("점령 거점 역할이 없는 PoI입니다: " + poiId));
         SupplyChestService supplyService = requireSupplyService();
 
-        SupplyChestService.AbsorptionResult result = supplyService.absorbFromPoI(ctx.getSource().getServer(), campaign, poi);
+        SupplyChestService.AbsorptionResult result = supplyService.absorbFromPoI(source.getServer(), campaign, poi);
         saveSilently(manager);
 
         GarrisonTier tier = SupplyCalculator.determineTier(cp.supplyStock(), campaign.config());
-        ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+        source.sendSuccess(() -> Component.literal(String.format(
                 "[%s] 보급고 %d개 스캔 완료 | 흡수: 식량 +%.1f, 철 주괴 +%d, 철 블록 +%d | 현재 티어: %s",
                 poi.name(), result.chestsScanned(), result.foodAdded(),
                 result.ironIngotsAdded(), result.ironBlocksAdded(), tier.name()
@@ -639,6 +668,10 @@ public final class CampaignCommands {
     private static int supplyInfo(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         Campaign campaign = requireCampaign(requireManager(), StringArgument.getString(ctx, "id"));
         String poiId = StringArgument.getString(ctx, "poiId");
+        return executeSupplyInfo(ctx.getSource(), campaign, poiId);
+    }
+
+    static int executeSupplyInfo(CommandSourceStack source, Campaign campaign, String poiId) throws CommandSyntaxException {
         PoI poi = campaign.getPoI(poiId).orElseThrow(() -> error("존재하지 않는 거점입니다: " + poiId));
         ConquestPoint cp = poi.conquestPoint()
                 .orElseThrow(() -> error("점령 거점 역할이 없는 PoI입니다: " + poiId));
@@ -648,7 +681,7 @@ public final class CampaignCommands {
         int ownedCount = cp.ownerTeamId().map(campaign::countPoIsOwnedBy).orElse(0);
         double upkeep = SupplyCalculator.calculateFoodUpkeepPerPoi(ownedCount, campaign.config());
 
-        ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+        source.sendSuccess(() -> Component.literal(String.format(
                 "[%s 보급 현황] 티어: %s | 식량: %.1f (유지비 %.1f/주기) | 철 주괴: %d | 철 블록: %d | 보급고: %d개",
                 poi.name(), tier.name(), stock.foodPoints(), upkeep,
                 stock.ironIngots(), stock.ironBlocks(), cp.supplyChests().size()
