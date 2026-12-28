@@ -12,8 +12,6 @@ import com.cerium.campaigns.core.model.SupplyStock;
 import com.cerium.campaigns.core.model.Team;
 import com.cerium.campaigns.core.model.TeamColor;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -25,7 +23,10 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.commands.suggestions.SuggestionProviders;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -75,31 +76,31 @@ public final class CampaignCommands {
     private static final Predicate<CommandSourceStack> CAN_SUPPLY_INFO =
             CampaignPermissions.requireAdminOr(CampaignPermissions.POI_SUPPLY_INFO, PermissionLevel.ALL);
     private static final Predicate<CommandSourceStack> CAN_SUPPLY_MANAGE =
-            CampaignPermissions::canUseSupplyCommands;
+            CampaignPermissions.requireSupplyManage();
 
-    private static final SuggestionProvider<CommandSourceStack> SUGGEST_CAMPAIGNS = (ctx, builder) ->
+    private static final SuggestionProvider<CommandSourceStack> SUGGEST_CAMPAIGNS = SuggestionProviders.serverOnly((server, ctx, builder) ->
             CeriumCampaignsMod.campaignManager()
                     .map(mgr -> suggestMatching(
                             mgr.campaigns().stream().map(Campaign::id).toList(), builder))
-                    .orElseGet(builder::buildFuture);
+                    .orElseGet(builder::buildFuture));
 
-    private static final SuggestionProvider<CommandSourceStack> SUGGEST_MODES = (ctx, builder) ->
-            suggestMatching(java.util.List.of(GameMode.Conquest.ID), builder);
+    private static final SuggestionProvider<CommandSourceStack> SUGGEST_MODES = SuggestionProviders.serverOnly((server, ctx, builder) ->
+            suggestMatching(java.util.List.of(GameMode.Conquest.ID), builder));
 
-    private static final SuggestionProvider<CommandSourceStack> SUGGEST_COLORS = (ctx, builder) ->
+    private static final SuggestionProvider<CommandSourceStack> SUGGEST_COLORS = SuggestionProviders.serverOnly((server, ctx, builder) ->
             suggestMatching(
-                    Arrays.stream(TeamColor.values()).map(TeamColor::id).toList(), builder);
+                    Arrays.stream(TeamColor.values()).map(TeamColor::id).toList(), builder));
 
-    private static final SuggestionProvider<CommandSourceStack> SUGGEST_TEAMS = (ctx, builder) -> {
-        String campaignId = StringArgumentType.getString(ctx, "id");
+    private static final SuggestionProvider<CommandSourceStack> SUGGEST_TEAMS = SuggestionProviders.serverOnly((server, ctx, builder) -> {
+        String campaignId = StringArgument.getString(ctx, "id");
         return CeriumCampaignsMod.campaignManager()
                 .flatMap(mgr -> mgr.getCampaign(campaignId))
                 .map(c -> suggestMatching(c.teams().keySet(), builder))
                 .orElseGet(builder::buildFuture);
-    };
+    });
 
-    private static final SuggestionProvider<CommandSourceStack> SUGGEST_TEAMS_OR_NEUTRAL = (ctx, builder) -> {
-        String campaignId = StringArgumentType.getString(ctx, "id");
+    private static final SuggestionProvider<CommandSourceStack> SUGGEST_TEAMS_OR_NEUTRAL = SuggestionProviders.serverOnly((server, ctx, builder) -> {
+        String campaignId = StringArgument.getString(ctx, "id");
         return CeriumCampaignsMod.campaignManager()
                 .flatMap(mgr -> mgr.getCampaign(campaignId))
                 .map(c -> {
@@ -108,15 +109,15 @@ public final class CampaignCommands {
                     return suggestMatching(names, builder);
                 })
                 .orElseGet(builder::buildFuture);
-    };
+    });
 
-    private static final SuggestionProvider<CommandSourceStack> SUGGEST_POIS = (ctx, builder) -> {
-        String campaignId = StringArgumentType.getString(ctx, "id");
+    private static final SuggestionProvider<CommandSourceStack> SUGGEST_POIS = SuggestionProviders.serverOnly((server, ctx, builder) -> {
+        String campaignId = StringArgument.getString(ctx, "id");
         return CeriumCampaignsMod.campaignManager()
                 .flatMap(mgr -> mgr.getCampaign(campaignId))
                 .map(c -> suggestMatching(c.pois().keySet(), builder))
                 .orElseGet(builder::buildFuture);
-    };
+    });
 
     private static java.util.concurrent.CompletableFuture<Suggestions> suggestMatching(
             Iterable<String> candidates,
@@ -139,28 +140,28 @@ public final class CampaignCommands {
                 .then(Commands.literal("list").requires(CAN_LIST_CAMPAIGNS)
                         .executes(CampaignCommands::listCampaigns))
                 .then(Commands.literal("create").requires(CAN_CREATE_CAMPAIGN)
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgument.word())
                                 .executes(ctx -> createCampaign(ctx, GameMode.Conquest.ID))
-                                .then(Commands.argument("mode", StringArgumentType.word())
+                                .then(Commands.argument("mode", StringArgument.word())
                                         .suggests(SUGGEST_MODES)
-                                        .executes(ctx -> createCampaign(ctx, StringArgumentType.getString(ctx, "mode"))))))
+                                        .executes(ctx -> createCampaign(ctx, StringArgument.getString(ctx, "mode"))))))
                 .then(Commands.literal("start").requires(CAN_CONTROL_CAMPAIGN)
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgument.word())
                                 .suggests(SUGGEST_CAMPAIGNS)
                                 .executes(CampaignCommands::startCampaign)))
                 .then(Commands.literal("pause").requires(CAN_CONTROL_CAMPAIGN)
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgument.word())
                                 .suggests(SUGGEST_CAMPAIGNS)
                                 .executes(CampaignCommands::pauseCampaign)))
                 .then(Commands.literal("stop").requires(CAN_CONTROL_CAMPAIGN)
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgument.word())
                                 .suggests(SUGGEST_CAMPAIGNS)
                                 .executes(CampaignCommands::stopCampaign)))
                 .then(Commands.literal("delete").requires(CAN_DELETE_CAMPAIGN)
-                        .then(Commands.argument("id", StringArgumentType.word())
+                        .then(Commands.argument("id", StringArgument.word())
                                 .suggests(SUGGEST_CAMPAIGNS)
                                 .executes(CampaignCommands::deleteCampaign)))
-                .then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.argument("id", StringArgument.word())
                         .suggests(SUGGEST_CAMPAIGNS)
                         .then(buildTeamBranch())
                         .then(buildPoiBranch()));
@@ -173,18 +174,18 @@ public final class CampaignCommands {
                 .then(Commands.literal("list").requires(CAN_LIST_TEAMS)
                         .executes(CampaignCommands::listTeams))
                 .then(Commands.literal("create").requires(CAN_MANAGE_TEAMS)
-                        .then(Commands.argument("teamId", StringArgumentType.word())
-                                .then(Commands.argument("color", StringArgumentType.word())
+                        .then(Commands.argument("teamId", StringArgument.word())
+                                .then(Commands.argument("color", StringArgument.word())
                                         .suggests(SUGGEST_COLORS)
-                                        .executes(ctx -> createTeam(ctx, StringArgumentType.getString(ctx, "teamId")))
-                                        .then(Commands.argument("displayName", StringArgumentType.greedyString())
-                                                .executes(ctx -> createTeam(ctx, StringArgumentType.getString(ctx, "displayName")))))))
+                                        .executes(ctx -> createTeam(ctx, StringArgument.getString(ctx, "teamId")))
+                                        .then(Commands.argument("displayName", StringArgument.greedyString())
+                                                .executes(ctx -> createTeam(ctx, StringArgument.getString(ctx, "displayName")))))))
                 .then(Commands.literal("remove").requires(CAN_MANAGE_TEAMS)
-                        .then(Commands.argument("teamId", StringArgumentType.word())
+                        .then(Commands.argument("teamId", StringArgument.word())
                                 .suggests(SUGGEST_TEAMS)
                                 .executes(CampaignCommands::removeTeam)))
                 .then(Commands.literal("join").requires(CAN_JOIN_TEAM)
-                        .then(Commands.argument("teamId", StringArgumentType.word())
+                        .then(Commands.argument("teamId", StringArgument.word())
                                 .suggests(SUGGEST_TEAMS)
                                 .executes(ctx -> joinTeam(ctx, ctx.getSource().getPlayerOrException()))
                                 .then(Commands.argument("player", EntityArgument.player()).requires(CAN_ASSIGN_TEAM)
@@ -194,13 +195,13 @@ public final class CampaignCommands {
                         .then(Commands.argument("player", EntityArgument.player()).requires(CAN_ASSIGN_TEAM)
                                 .executes(ctx -> leaveTeam(ctx, EntityArgument.getPlayer(ctx, "player")))))
                 .then(Commands.literal("color").requires(CAN_MANAGE_TEAMS)
-                        .then(Commands.argument("teamId", StringArgumentType.word())
+                        .then(Commands.argument("teamId", StringArgument.word())
                                 .suggests(SUGGEST_TEAMS)
-                                .then(Commands.argument("color", StringArgumentType.word())
+                                .then(Commands.argument("color", StringArgument.word())
                                         .suggests(SUGGEST_COLORS)
                                         .executes(CampaignCommands::setTeamColor))))
                 .then(Commands.literal("banner").requires(CAN_MANAGE_TEAMS)
-                        .then(Commands.argument("teamId", StringArgumentType.word())
+                        .then(Commands.argument("teamId", StringArgument.word())
                                 .suggests(SUGGEST_TEAMS)
                                 .executes(CampaignCommands::setTeamBanner)));
     }
@@ -210,40 +211,40 @@ public final class CampaignCommands {
                 .then(Commands.literal("list").requires(CAN_LIST_POIS)
                         .executes(CampaignCommands::listPois))
                 .then(Commands.literal("add").requires(CAN_MANAGE_POIS)
-                        .then(Commands.argument("poiId", StringArgumentType.word())
-                                .then(Commands.argument("name", StringArgumentType.string())
+                        .then(Commands.argument("poiId", StringArgument.word())
+                                .then(Commands.argument("name", StringArgument.string())
                                         .executes(ctx -> addPoi(ctx, -1))
-                                        .then(Commands.argument("radius", IntegerArgumentType.integer(4, 256))
-                                                .executes(ctx -> addPoi(ctx, IntegerArgumentType.getInteger(ctx, "radius")))))))
+                                        .then(Commands.argument("radius", IntegerArgument.integer(4, 256))
+                                                .executes(ctx -> addPoi(ctx, IntegerArgument.getInteger(ctx, "radius")))))))
                 .then(Commands.literal("remove").requires(CAN_MANAGE_POIS)
-                        .then(Commands.argument("poiId", StringArgumentType.word())
+                        .then(Commands.argument("poiId", StringArgument.word())
                                 .suggests(SUGGEST_POIS)
                                 .executes(CampaignCommands::removePoi)))
                 .then(Commands.literal("setowner").requires(CAN_MANAGE_POIS)
-                        .then(Commands.argument("poiId", StringArgumentType.word())
+                        .then(Commands.argument("poiId", StringArgument.word())
                                 .suggests(SUGGEST_POIS)
-                                .then(Commands.argument("owner", StringArgumentType.word())
+                                .then(Commands.argument("owner", StringArgument.word())
                                         .suggests(SUGGEST_TEAMS_OR_NEUTRAL)
                                         .executes(CampaignCommands::setPoiOwner))))
                 .then(Commands.literal("supply")
                         .then(Commands.literal("info").requires(CAN_SUPPLY_INFO)
-                                .then(Commands.argument("poiId", StringArgumentType.word())
+                                .then(Commands.argument("poiId", StringArgument.word())
                                         .suggests(SUGGEST_POIS)
                                         .executes(CampaignCommands::supplyInfo)))
                         .then(Commands.literal("add").requires(CAN_SUPPLY_MANAGE)
-                                .then(Commands.argument("poiId", StringArgumentType.word())
+                                .then(Commands.argument("poiId", StringArgument.word())
                                         .suggests(SUGGEST_POIS)
                                         .executes(ctx -> addSupplyChest(ctx, null))
                                         .then(Commands.argument("pos", BlockPosArgument.blockPos())
                                                 .executes(ctx -> addSupplyChest(ctx, BlockPosArgument.getLoadedBlockPos(ctx, "pos"))))))
                         .then(Commands.literal("remove").requires(CAN_SUPPLY_MANAGE)
-                                .then(Commands.argument("poiId", StringArgumentType.word())
+                                .then(Commands.argument("poiId", StringArgument.word())
                                         .suggests(SUGGEST_POIS)
                                         .executes(ctx -> removeSupplyChest(ctx, null))
                                         .then(Commands.argument("pos", BlockPosArgument.blockPos())
                                                 .executes(ctx -> removeSupplyChest(ctx, BlockPosArgument.getLoadedBlockPos(ctx, "pos"))))))
                         .then(Commands.literal("sync").requires(CAN_SUPPLY_MANAGE)
-                                .then(Commands.argument("poiId", StringArgumentType.word())
+                                .then(Commands.argument("poiId", StringArgument.word())
                                         .suggests(SUGGEST_POIS)
                                         .executes(CampaignCommands::syncSupply))));
     }
@@ -268,7 +269,7 @@ public final class CampaignCommands {
 
     private static int createCampaign(CommandContext<CommandSourceStack> ctx, String modeStr) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        String id = StringArgumentType.getString(ctx, "id").toLowerCase(Locale.ROOT);
+        String id = StringArgument.getString(ctx, "id").toLowerCase(Locale.ROOT);
         if (RESERVED_IDS.contains(id)) {
             throw error("예약된 이름은 캠페인 ID로 사용할 수 없습니다: " + id);
         }
@@ -288,7 +289,7 @@ public final class CampaignCommands {
 
     private static int startCampaign(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
         if (!campaign.start(Instant.now().getEpochSecond())) {
             throw error("캠페인 '" + campaign.id() + "'는 이미 진행 중입니다.");
         }
@@ -301,7 +302,7 @@ public final class CampaignCommands {
 
     private static int pauseCampaign(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
         if (!campaign.pause(Instant.now().getEpochSecond())) {
             throw error("진행 중인 캠페인만 일시 정지할 수 있습니다.");
         }
@@ -314,7 +315,7 @@ public final class CampaignCommands {
 
     private static int stopCampaign(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
         if (!campaign.stop()) {
             throw error("캠페인 '" + campaign.id() + "'는 이미 대기(idle) 상태입니다.");
         }
@@ -327,7 +328,7 @@ public final class CampaignCommands {
 
     private static int deleteCampaign(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        String id = StringArgumentType.getString(ctx, "id");
+        String id = StringArgument.getString(ctx, "id");
         try {
             if (!manager.deleteCampaign(id)) {
                 throw error("존재하지 않는 캠페인입니다: " + id);
@@ -344,7 +345,7 @@ public final class CampaignCommands {
     // --- Team commands ---
 
     private static int listTeams(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
-        Campaign campaign = requireCampaign(requireManager(), StringArgumentType.getString(ctx, "id"));
+        Campaign campaign = requireCampaign(requireManager(), StringArgument.getString(ctx, "id"));
         if (campaign.teams().isEmpty()) {
             ctx.getSource().sendSuccess(() -> Component.literal("등록된 진영이 없습니다.").withStyle(ChatFormatting.GRAY), false);
             return 0;
@@ -362,9 +363,9 @@ public final class CampaignCommands {
 
     private static int createTeam(CommandContext<CommandSourceStack> ctx, String displayName) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String teamId = StringArgumentType.getString(ctx, "teamId").toLowerCase(Locale.ROOT);
-        String colorStr = StringArgumentType.getString(ctx, "color");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String teamId = StringArgument.getString(ctx, "teamId").toLowerCase(Locale.ROOT);
+        String colorStr = StringArgument.getString(ctx, "color");
         TeamColor color = TeamColor.fromId(colorStr)
                 .orElseThrow(() -> error("알 수 없는 색상입니다: " + colorStr));
         try {
@@ -381,8 +382,8 @@ public final class CampaignCommands {
 
     private static int removeTeam(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String teamId = StringArgumentType.getString(ctx, "teamId");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String teamId = StringArgument.getString(ctx, "teamId");
         if (!campaign.removeTeam(teamId)) {
             throw error("존재하지 않는 진영입니다: " + teamId);
         }
@@ -395,8 +396,8 @@ public final class CampaignCommands {
 
     private static int joinTeam(CommandContext<CommandSourceStack> ctx, ServerPlayer player) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String teamId = StringArgumentType.getString(ctx, "teamId");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String teamId = StringArgument.getString(ctx, "teamId");
         try {
             campaign.joinTeam(teamId, player.getUUID());
             saveSilently(manager);
@@ -412,7 +413,7 @@ public final class CampaignCommands {
 
     private static int leaveTeam(CommandContext<CommandSourceStack> ctx, ServerPlayer player) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
         if (!campaign.leaveTeam(player.getUUID())) {
             throw error(player.getScoreboardName() + " 님은 소속된 진영이 없습니다.");
         }
@@ -425,9 +426,9 @@ public final class CampaignCommands {
 
     private static int setTeamColor(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String teamId = StringArgumentType.getString(ctx, "teamId");
-        String colorStr = StringArgumentType.getString(ctx, "color");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String teamId = StringArgument.getString(ctx, "teamId");
+        String colorStr = StringArgument.getString(ctx, "color");
         TeamColor color = TeamColor.fromId(colorStr)
                 .orElseThrow(() -> error("알 수 없는 색상입니다: " + colorStr));
         try {
@@ -444,8 +445,8 @@ public final class CampaignCommands {
 
     private static int setTeamBanner(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String teamId = StringArgumentType.getString(ctx, "teamId");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String teamId = StringArgument.getString(ctx, "teamId");
         ServerPlayer player = ctx.getSource().getPlayerOrException();
 
         ItemStack held = player.getMainHandItem();
@@ -468,7 +469,7 @@ public final class CampaignCommands {
     // --- PoI & supply commands ---
 
     private static int listPois(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
-        Campaign campaign = requireCampaign(requireManager(), StringArgumentType.getString(ctx, "id"));
+        Campaign campaign = requireCampaign(requireManager(), StringArgument.getString(ctx, "id"));
         if (campaign.pois().isEmpty()) {
             ctx.getSource().sendSuccess(() -> Component.literal("등록된 거점이 없습니다.").withStyle(ChatFormatting.GRAY), false);
             return 0;
@@ -496,9 +497,9 @@ public final class CampaignCommands {
 
     private static int addPoi(CommandContext<CommandSourceStack> ctx, int radiusArg) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String poiId = StringArgumentType.getString(ctx, "poiId").toLowerCase(Locale.ROOT);
-        String name = StringArgumentType.getString(ctx, "name");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String poiId = StringArgument.getString(ctx, "poiId").toLowerCase(Locale.ROOT);
+        String name = StringArgument.getString(ctx, "name");
         int radius = radiusArg > 0 ? radiusArg : campaign.config().defaultPoiRadius();
 
         ServerLevel level = ctx.getSource().getLevel();
@@ -520,8 +521,8 @@ public final class CampaignCommands {
 
     private static int removePoi(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String poiId = StringArgumentType.getString(ctx, "poiId");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String poiId = StringArgument.getString(ctx, "poiId");
         if (!campaign.removePoI(poiId)) {
             throw error("존재하지 않는 거점입니다: " + poiId);
         }
@@ -534,9 +535,9 @@ public final class CampaignCommands {
 
     private static int setPoiOwner(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String poiId = StringArgumentType.getString(ctx, "poiId");
-        String ownerArg = StringArgumentType.getString(ctx, "owner");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String poiId = StringArgument.getString(ctx, "poiId");
+        String ownerArg = StringArgument.getString(ctx, "owner");
         String ownerTeamId = ownerArg.equalsIgnoreCase("neutral") ? null : ownerArg;
 
         try {
@@ -554,8 +555,8 @@ public final class CampaignCommands {
 
     private static int addSupplyChest(CommandContext<CommandSourceStack> ctx, BlockPos explicitPos) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String poiId = StringArgumentType.getString(ctx, "poiId");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String poiId = StringArgument.getString(ctx, "poiId");
         PoI poi = campaign.getPoI(poiId).orElseThrow(() -> error("존재하지 않는 거점입니다: " + poiId));
         if (!CampaignPermissions.canManagePoiSupply(ctx.getSource(), campaign, poi)) {
             throw error("본인 진영이 소유한 거점의 보급고만 지정할 수 있습니다.");
@@ -565,7 +566,8 @@ public final class CampaignCommands {
         ServerLevel level = ctx.getSource().getLevel();
         BlockPos pos = explicitPos != null ? explicitPos : resolveTargetedBlockPos(ctx.getSource());
         if (!supplyService.isValidSupplyContainer(level, pos)) {
-            throw error("해당 좌표(" + pos.toShortString() + ")에 유효한 바닐라 컨테이너(상자/통)가 없습니다.");
+            String blockName = level.getBlockState(pos).getBlock().getName().getString();
+            throw error("해당 좌표(" + pos.toShortString() + ", " + blockName + ")에 유효한 바닐라 컨테이너(상자/통)가 없습니다.");
         }
 
         BlockCoord coord = new BlockCoord(level.dimension().identifier().toString(), pos.getX(), pos.getY(), pos.getZ());
@@ -585,8 +587,8 @@ public final class CampaignCommands {
 
     private static int removeSupplyChest(CommandContext<CommandSourceStack> ctx, BlockPos explicitPos) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String poiId = StringArgumentType.getString(ctx, "poiId");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String poiId = StringArgument.getString(ctx, "poiId");
         PoI poi = campaign.getPoI(poiId).orElseThrow(() -> error("존재하지 않는 거점입니다: " + poiId));
         if (!CampaignPermissions.canManagePoiSupply(ctx.getSource(), campaign, poi)) {
             throw error("본인 진영이 소유한 거점의 보급고만 해제할 수 있습니다.");
@@ -612,8 +614,8 @@ public final class CampaignCommands {
 
     private static int syncSupply(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CampaignManager manager = requireManager();
-        Campaign campaign = requireCampaign(manager, StringArgumentType.getString(ctx, "id"));
-        String poiId = StringArgumentType.getString(ctx, "poiId");
+        Campaign campaign = requireCampaign(manager, StringArgument.getString(ctx, "id"));
+        String poiId = StringArgument.getString(ctx, "poiId");
         PoI poi = campaign.getPoI(poiId).orElseThrow(() -> error("존재하지 않는 거점입니다: " + poiId));
         if (!CampaignPermissions.canManagePoiSupply(ctx.getSource(), campaign, poi)) {
             throw error("본인 진영이 소유한 거점의 보급고만 동기화할 수 있습니다.");
@@ -635,8 +637,8 @@ public final class CampaignCommands {
     }
 
     private static int supplyInfo(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
-        Campaign campaign = requireCampaign(requireManager(), StringArgumentType.getString(ctx, "id"));
-        String poiId = StringArgumentType.getString(ctx, "poiId");
+        Campaign campaign = requireCampaign(requireManager(), StringArgument.getString(ctx, "id"));
+        String poiId = StringArgument.getString(ctx, "poiId");
         PoI poi = campaign.getPoI(poiId).orElseThrow(() -> error("존재하지 않는 거점입니다: " + poiId));
         ConquestPoint cp = poi.conquestPoint()
                 .orElseThrow(() -> error("점령 거점 역할이 없는 PoI입니다: " + poiId));
@@ -658,11 +660,11 @@ public final class CampaignCommands {
 
     private static BlockPos resolveTargetedBlockPos(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
-        HitResult hit = player.pick(5.0, 0.0f, false);
+        HitResult hit = player.pick(6.0, 1.0f, false);
         if (hit instanceof BlockHitResult blockHit && hit.getType() == HitResult.Type.BLOCK) {
             return blockHit.getBlockPos();
         }
-        throw error("바라보는 블록이 없습니다. 보급고 상자를 바라보거나 좌표를 직접 입력해 주세요.");
+        throw error("바라보는 블록이 없습니다. 보급고 상자를 가까이서 바라보거나 좌표를 직접 입력해 주세요.");
     }
 
     private static CampaignManager requireManager() throws CommandSyntaxException {

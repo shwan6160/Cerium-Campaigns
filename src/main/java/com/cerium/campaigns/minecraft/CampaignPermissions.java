@@ -5,6 +5,7 @@ import com.cerium.campaigns.core.model.ConquestPoint;
 import com.cerium.campaigns.core.model.PoI;
 import com.cerium.campaigns.core.model.Team;
 import net.fabricmc.fabric.api.permission.v1.PermissionNode;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.PermissionLevel;
@@ -52,7 +53,20 @@ public final class CampaignPermissions {
             PermissionNode<Boolean> node,
             PermissionLevel fallback
     ) {
-        return src -> has(src, node, fallback);
+        return PermissionPredicates.custom(
+                ctx -> ctx.checkPermission(ADMIN.key(), PermissionLevel.GAMEMASTERS)
+                        || ctx.checkPermission(node.key(), fallback),
+                fallback == PermissionLevel.ALL
+        );
+    }
+
+    public static Predicate<CommandSourceStack> requireSupplyManage() {
+        return PermissionPredicates.custom(
+                ctx -> ctx.checkPermission(ADMIN.key(), PermissionLevel.GAMEMASTERS)
+                        || ctx.checkPermission(POI_SUPPLY_MANAGE_ANY.key(), PermissionLevel.GAMEMASTERS)
+                        || ctx.checkPermission(POI_SUPPLY_MANAGE_OWN.key(), PermissionLevel.ALL),
+                true
+        );
     }
 
     public static boolean has(
