@@ -1,15 +1,18 @@
 package com.cerium.campaigns.core.model;
 
-import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Persistent Point of Interest (capture objective) model.
- * Volatile combat state (capture gauge, spawned garrison UUIDs, boss bars) is intentionally excluded.
+ * Mode-independent geographic Point of Interest (identity + spatial bounds).
+ * Mode-specific data is attached as PoIRole components (e.g. ConquestPoint).
+ * Volatile combat state (capture gauge, spawned garrison UUIDs, boss bars) is excluded.
  */
 public final class PoI {
 
@@ -19,20 +22,14 @@ public final class PoI {
     private String name;
     private BlockCoord center;
     private int radius;
-    private String ownerTeamId; // nullable: null means neutral
-    private final List<BlockCoord> supplyChests;
-    private SupplyStock supplyStock;
-    private long truceUntilEpoch;
+    private final Map<Class<? extends PoIRole>, PoIRole> roles;
 
     public PoI(
             String id,
             String name,
             BlockCoord center,
             int radius,
-            String ownerTeamId,
-            List<BlockCoord> supplyChests,
-            SupplyStock supplyStock,
-            long truceUntilEpoch
+            Collection<? extends PoIRole> roles
     ) {
         this.id = validateId(id);
         this.name = requireNonBlank(name, "name");
@@ -41,21 +38,17 @@ public final class PoI {
             throw new IllegalArgumentException("radius must be > 0");
         }
         this.radius = radius;
-        this.ownerTeamId = ownerTeamId;
-        this.supplyChests = new ArrayList<>();
-        if (supplyChests != null) {
-            for (BlockCoord chest : supplyChests) {
-                if (chest != null && !this.supplyChests.contains(chest)) {
-                    this.supplyChests.add(chest);
-                }
+        this.roles = new LinkedHashMap<>();
+        if (roles != null) {
+            for (PoIRole role : roles) {
+                Objects.requireNonNull(role, "role");
+                this.roles.put(role.getClass(), role);
             }
         }
-        this.supplyStock = supplyStock != null ? supplyStock : SupplyStock.ZERO;
-        this.truceUntilEpoch = Math.max(0L, truceUntilEpoch);
     }
 
-    public static PoI create(String id, String name, BlockCoord center, int radius) {
-        return new PoI(id, name, center, radius, null, List.of(), SupplyStock.ZERO, 0L);
+    public static PoI create(String id, String name, BlockCoord center, int radius, PoIRole... roles) {
+        return new PoI(id, name, center, radius, roles != null ? List.of(roles) : List.of());
     }
 
     public static String validateId(String id) {
@@ -105,48 +98,31 @@ public final class PoI {
         this.radius = radius;
     }
 
-    public Optional<String> ownerTeamId() {
-        return Optional.ofNullable(ownerTeamId);
+    public Collection<PoIRole> roles() {
+        return Collections.unmodifiableCollection(roles.values());
     }
 
-    void setOwnerTeamId(String ownerTeamId) {
-        this.ownerTeamId = ownerTeamId;
+    public <T extends PoIRole> Optional<T> getRole(Class<T> roleClass) {
+        Objects.requireNonNull(roleClass, "roleClass");
+        PoIRole role = roles.get(roleClass);
+        return roleClass.isInstance(role) ? Optional.of(roleClass.cast(role)) : Optional.empty();
     }
 
-    public List<BlockCoord> supplyChests() {
-        return Collections.unmodifiableList(supplyChests);
+    public boolean hasRole(Class<? extends PoIRole> roleClass) {
+        return roles.containsKey(Objects.requireNonNull(roleClass, "roleClass"));
     }
 
-    boolean addSupplyChest(BlockCoord coord) {
-        Objects.requireNonNull(coord, "coord");
-        if (supplyChests.contains(coord)) {
-            return false;
-        }
-        return supplyChests.add(coord);
+    void putRole(PoIRole role) {
+        Objects.requireNonNull(role, "role");
+        roles.put(role.getClass(), role);
     }
 
-    boolean removeSupplyChest(BlockCoord coord) {
-        return coord != null && supplyChests.remove(coord);
+    boolean removeRole(Class<? extends PoIRole> roleClass) {
+        return roles.remove(Objects.requireNonNull(roleClass, "roleClass")) != null;
     }
 
-    public SupplyStock supplyStock() {
-        return supplyStock;
-    }
-
-    void setSupplyStock(SupplyStock supplyStock) {
-        this.supplyStock = Objects.requireNonNull(supplyStock, "supplyStock");
-    }
-
-    public long truceUntilEpoch() {
-        return truceUntilEpoch;
-    }
-
-    void setTruceUntilEpoch(long truceUntilEpoch) {
-        this.truceUntilEpoch = Math.max(0L, truceUntilEpoch);
-    }
-
-    public boolean isInTruce(long nowEpoch) {
-        return nowEpoch < truceUntilEpoch;
+    public Optional<ConquestPoint> conquestPoint() {
+        return getRole(ConquestPoint.class);
     }
 
     public boolean isWithinHorizontalRadius(String dimension, double x, double z) {

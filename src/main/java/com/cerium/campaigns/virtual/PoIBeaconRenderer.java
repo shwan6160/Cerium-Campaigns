@@ -4,6 +4,7 @@ import com.cerium.campaigns.core.CampaignManager;
 import com.cerium.campaigns.core.logic.SupplyCalculator;
 import com.cerium.campaigns.core.model.BlockCoord;
 import com.cerium.campaigns.core.model.Campaign;
+import com.cerium.campaigns.core.model.ConquestPoint;
 import com.cerium.campaigns.core.model.GarrisonTier;
 import com.cerium.campaigns.core.model.PoI;
 import com.cerium.campaigns.core.model.Team;
@@ -119,13 +120,14 @@ public final class PoIBeaconRenderer {
             CaptureOverlay overlay,
             long nowEpoch
     ) {
-        Team owner = poi.ownerTeamId().flatMap(campaign::getTeam).orElse(null);
+        ConquestPoint cp = poi.conquestPoint().orElse(null);
+        Team owner = cp != null ? cp.ownerTeamId().flatMap(campaign::getTeam).orElse(null) : null;
         TeamColor ownerColor = owner != null ? owner.color() : null;
         String ownerName = owner != null ? owner.displayName() : null;
 
-        boolean lowSupply = owner != null
-                && SupplyCalculator.determineTier(poi.supplyStock(), campaign.config()) == GarrisonTier.TIER_0;
-        boolean inTruce = poi.isInTruce(nowEpoch);
+        boolean lowSupply = cp != null && owner != null
+                && SupplyCalculator.determineTier(cp.supplyStock(), campaign.config()) == GarrisonTier.TIER_0;
+        boolean inTruce = cp != null && cp.isInTruce(nowEpoch);
 
         TeamColor attackerColor = overlay != null ? overlay.attackerColor() : null;
         double captureProgress = overlay != null ? overlay.captureProgress() : 0.0;

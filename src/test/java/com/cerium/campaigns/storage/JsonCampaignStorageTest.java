@@ -4,6 +4,7 @@ import com.cerium.campaigns.core.model.BannerLayer;
 import com.cerium.campaigns.core.model.BlockCoord;
 import com.cerium.campaigns.core.model.Campaign;
 import com.cerium.campaigns.core.model.CampaignState;
+import com.cerium.campaigns.core.model.ConquestPoint;
 import com.cerium.campaigns.core.model.GameMode;
 import com.cerium.campaigns.core.model.PoI;
 import com.cerium.campaigns.core.model.SupplyStock;
@@ -76,10 +77,11 @@ class JsonCampaignStorageTest {
         PoI restoredPoi = restored.getPoI("fort_north").orElseThrow();
         assertEquals("North Fort", restoredPoi.name());
         assertEquals(center, restoredPoi.center());
-        assertEquals("crimson", restoredPoi.ownerTeamId().orElse(null));
-        assertEquals(List.of(chest), restoredPoi.supplyChests());
-        assertEquals(new SupplyStock(142.5, 32, 4), restoredPoi.supplyStock());
-        assertEquals(1_700_021_600L, restoredPoi.truceUntilEpoch());
+        ConquestPoint restoredCp = restoredPoi.conquestPoint().orElseThrow();
+        assertEquals("crimson", restoredCp.ownerTeamId().orElse(null));
+        assertEquals(List.of(chest), restoredCp.supplyChests());
+        assertEquals(new SupplyStock(142.5, 32, 4), restoredCp.supplyStock());
+        assertEquals(1_700_021_600L, restoredCp.truceUntilEpoch());
     }
 
     @Test

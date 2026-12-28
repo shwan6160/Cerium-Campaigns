@@ -1,6 +1,7 @@
 package com.cerium.campaigns.minecraft;
 
 import com.cerium.campaigns.core.model.Campaign;
+import com.cerium.campaigns.core.model.ConquestPoint;
 import com.cerium.campaigns.core.model.PoI;
 import com.cerium.campaigns.core.model.Team;
 import net.fabricmc.fabric.api.permission.v1.PermissionNode;
@@ -90,7 +91,7 @@ public final class CampaignPermissions {
         if (player == null) {
             return false;
         }
-        Optional<String> ownerTeamId = poi.ownerTeamId();
+        Optional<String> ownerTeamId = poi.conquestPoint().flatMap(ConquestPoint::ownerTeamId);
         if (ownerTeamId.isEmpty()) {
             return false;
         }

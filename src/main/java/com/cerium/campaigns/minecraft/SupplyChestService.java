@@ -4,6 +4,7 @@ import com.cerium.campaigns.core.CampaignManager;
 import com.cerium.campaigns.core.logic.SupplyCalculator;
 import com.cerium.campaigns.core.model.BlockCoord;
 import com.cerium.campaigns.core.model.Campaign;
+import com.cerium.campaigns.core.model.ConquestPoint;
 import com.cerium.campaigns.core.model.PoI;
 import com.cerium.campaigns.core.model.SupplyStock;
 import net.minecraft.core.BlockPos;
@@ -53,7 +54,8 @@ public final class SupplyChestService {
     }
 
     public AbsorptionResult absorbFromPoI(MinecraftServer server, Campaign campaign, PoI poi) {
-        if (poi.supplyChests().isEmpty()) {
+        ConquestPoint cp = poi.conquestPoint().orElse(null);
+        if (cp == null || cp.supplyChests().isEmpty()) {
             return AbsorptionResult.EMPTY;
         }
 
@@ -64,7 +66,7 @@ public final class SupplyChestService {
 
         Set<Container> visitedContainers = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        for (BlockCoord coord : poi.supplyChests()) {
+        for (BlockCoord coord : cp.supplyChests()) {
             ServerLevel level = resolveLevel(server, coord.dimension());
             if (level == null) {
                 continue;
@@ -112,7 +114,7 @@ public final class SupplyChestService {
         }
 
         if (totalFood > 0.0 || totalIngots > 0 || totalBlocks > 0) {
-            SupplyStock updated = poi.supplyStock().add(totalFood, totalIngots, totalBlocks);
+            SupplyStock updated = cp.supplyStock().add(totalFood, totalIngots, totalBlocks);
             campaign.setPoISupplyStock(poi.id(), updated);
         }
 
@@ -139,12 +141,16 @@ public final class SupplyChestService {
 
     public void runSupplyCycleForCampaign(MinecraftServer server, Campaign campaign) {
         for (PoI poi : campaign.pois().values()) {
+            ConquestPoint cp = poi.conquestPoint().orElse(null);
+            if (cp == null) {
+                continue;
+            }
             absorbFromPoI(server, campaign, poi);
-            poi.ownerTeamId().ifPresent(ownerId -> {
+            cp.ownerTeamId().ifPresent(ownerId -> {
                 int ownedCount = campaign.countPoIsOwnedBy(ownerId);
                 double upkeep = SupplyCalculator.calculateFoodUpkeepPerPoi(ownedCount, campaign.config());
-                if (upkeep > 0.0 && poi.supplyStock().foodPoints() > 0.0) {
-                    campaign.setPoISupplyStock(poi.id(), poi.supplyStock().consumeFood(upkeep));
+                if (upkeep > 0.0 && cp.supplyStock().foodPoints() > 0.0) {
+                    campaign.setPoISupplyStock(poi.id(), cp.supplyStock().consumeFood(upkeep));
                 }
             });
         }
@@ -154,8 +160,12 @@ public final class SupplyChestService {
      * Absorbs remaining chest items and applies the 50% burned / 50% looted rule on capture.
      */
     public SupplyCalculator.CaptureLootSplit applyCaptureLootSplit(MinecraftServer server, Campaign campaign, PoI poi) {
+        ConquestPoint cp = poi.conquestPoint().orElse(null);
+        if (cp == null) {
+            return new SupplyCalculator.CaptureLootSplit(SupplyStock.ZERO, SupplyStock.ZERO);
+        }
         absorbFromPoI(server, campaign, poi);
-        SupplyCalculator.CaptureLootSplit split = SupplyCalculator.splitOnCapture(poi.supplyStock());
+        SupplyCalculator.CaptureLootSplit split = SupplyCalculator.splitOnCapture(cp.supplyStock());
         campaign.setPoISupplyStock(poi.id(), split.looted());
         return split;
     }

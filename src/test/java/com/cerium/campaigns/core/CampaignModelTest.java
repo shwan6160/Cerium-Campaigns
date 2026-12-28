@@ -3,6 +3,7 @@ package com.cerium.campaigns.core;
 import com.cerium.campaigns.core.model.BlockCoord;
 import com.cerium.campaigns.core.model.Campaign;
 import com.cerium.campaigns.core.model.CampaignState;
+import com.cerium.campaigns.core.model.ConquestPoint;
 import com.cerium.campaigns.core.model.GameMode;
 import com.cerium.campaigns.core.model.PoI;
 import com.cerium.campaigns.core.model.Team;
@@ -57,12 +58,13 @@ class CampaignModelTest {
 
         BlockCoord center = new BlockCoord("minecraft:overworld", 100, 64, -200);
         PoI poi = campaign.addPoI("citadel", "Iron Citadel", center, 24);
+        ConquestPoint cp = poi.conquestPoint().orElseThrow();
         campaign.setPoIOwner("citadel", "blue");
-        assertEquals("blue", poi.ownerTeamId().orElse(null));
+        assertEquals("blue", cp.ownerTeamId().orElse(null));
         assertEquals(1, campaign.countPoIsOwnedBy("blue"));
 
         assertTrue(campaign.removeTeam("blue"));
-        assertTrue(poi.ownerTeamId().isEmpty());
+        assertTrue(cp.ownerTeamId().isEmpty());
     }
 
     @Test

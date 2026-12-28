@@ -5,13 +5,16 @@ import com.cerium.campaigns.core.model.BlockCoord;
 import com.cerium.campaigns.core.model.Campaign;
 import com.cerium.campaigns.core.model.CampaignConfig;
 import com.cerium.campaigns.core.model.CampaignState;
+import com.cerium.campaigns.core.model.ConquestPoint;
 import com.cerium.campaigns.core.model.GameMode;
 import com.cerium.campaigns.core.model.PoI;
+import com.cerium.campaigns.core.model.PoIRole;
 import com.cerium.campaigns.core.model.SupplyStock;
 import com.cerium.campaigns.core.model.Team;
 import com.cerium.campaigns.core.model.TeamColor;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
 
 import java.util.ArrayList;
@@ -103,7 +106,7 @@ public final class CampaignJsonCodec {
     private static StateDto toStateDto(CampaignState state) {
         StateDto dto = new StateDto();
         switch (state) {
-            case CampaignState.Idle ignored -> {
+            case CampaignState.Idle _ -> {
                 dto.type = CampaignState.Idle.ID;
                 dto.timestampEpoch = 0L;
             }
@@ -204,34 +207,71 @@ public final class CampaignJsonCodec {
         return new Team(dto.id, dto.displayName, color, bannerBase, patterns, members);
     }
 
-    private static PoIDto toPoIDto(PoI poi) {
+    private PoIDto toPoIDto(PoI poi) {
         PoIDto dto = new PoIDto();
         dto.id = poi.id();
         dto.name = poi.name();
         dto.center = toCoordDto(poi.center());
         dto.radius = poi.radius();
-        dto.ownerTeamId = poi.ownerTeamId().orElse(null);
-        dto.supplyChests = new ArrayList<>();
-        for (BlockCoord chest : poi.supplyChests()) {
-            dto.supplyChests.add(toCoordDto(chest));
+        dto.roles = new ArrayList<>();
+        for (PoIRole role : poi.roles()) {
+            dto.roles.add(toRoleDto(role));
         }
-        dto.supplyStock = toSupplyDto(poi.supplyStock());
-        dto.truceUntilEpoch = poi.truceUntilEpoch();
         return dto;
     }
 
-    private static PoI fromPoIDto(PoIDto dto) {
+    private PoI fromPoIDto(PoIDto dto) {
         BlockCoord center = fromCoordDto(dto.center);
-        List<BlockCoord> chests = new ArrayList<>();
-        if (dto.supplyChests != null) {
-            for (CoordDto chestDto : dto.supplyChests) {
-                chests.add(fromCoordDto(chestDto));
+        List<PoIRole> roles = new ArrayList<>();
+        if (dto.roles != null) {
+            for (RoleDto roleDto : dto.roles) {
+                roles.add(fromRoleDto(roleDto));
             }
         }
-        SupplyStock stock = dto.supplyStock != null
-                ? new SupplyStock(dto.supplyStock.foodPoints, dto.supplyStock.ironIngots, dto.supplyStock.ironBlocks)
-                : SupplyStock.ZERO;
-        return new PoI(dto.id, dto.name, center, dto.radius, dto.ownerTeamId, chests, stock, dto.truceUntilEpoch);
+        return new PoI(dto.id, dto.name, center, dto.radius, roles);
+    }
+
+    private RoleDto toRoleDto(PoIRole role) {
+        RoleDto dto = new RoleDto();
+        dto.type = role.roleType();
+        dto.data = switch (role) {
+            case ConquestPoint cp -> {
+                ConquestPointDto cpDto = new ConquestPointDto();
+                cpDto.ownerTeamId = cp.ownerTeamId().orElse(null);
+                cpDto.supplyChests = new ArrayList<>();
+                for (BlockCoord chest : cp.supplyChests()) {
+                    cpDto.supplyChests.add(toCoordDto(chest));
+                }
+                cpDto.supplyStock = toSupplyDto(cp.supplyStock());
+                cpDto.truceUntilEpoch = cp.truceUntilEpoch();
+                yield gson.toJsonTree(cpDto);
+            }
+        };
+        return dto;
+    }
+
+    private PoIRole fromRoleDto(RoleDto dto) {
+        if (dto == null || dto.type == null) {
+            throw new JsonParseException("Missing PoI role type");
+        }
+        return switch (dto.type) {
+            case ConquestPoint.TYPE_ID -> {
+                ConquestPointDto cpDto = dto.data != null
+                        ? gson.fromJson(dto.data, ConquestPointDto.class)
+                        : new ConquestPointDto();
+                List<BlockCoord> chests = new ArrayList<>();
+                if (cpDto.supplyChests != null) {
+                    for (CoordDto chestDto : cpDto.supplyChests) {
+                        chests.add(fromCoordDto(chestDto));
+                    }
+                }
+                SupplyStock stock = cpDto.supplyStock != null
+                        ? new SupplyStock(cpDto.supplyStock.foodPoints, cpDto.supplyStock.ironIngots, cpDto.supplyStock.ironBlocks)
+                        : SupplyStock.ZERO;
+                yield new ConquestPoint(cpDto.ownerTeamId, chests, stock, cpDto.truceUntilEpoch);
+            }
+            default -> throw new JsonParseException("Unknown PoI role type: " + dto.type);
+        };
     }
 
     private static CoordDto toCoordDto(BlockCoord coord) {
@@ -306,6 +346,15 @@ public final class CampaignJsonCodec {
         String name;
         CoordDto center;
         int radius;
+        List<RoleDto> roles;
+    }
+
+    private static final class RoleDto {
+        String type;
+        JsonElement data;
+    }
+
+    private static final class ConquestPointDto {
         String ownerTeamId;
         List<CoordDto> supplyChests;
         SupplyDto supplyStock;

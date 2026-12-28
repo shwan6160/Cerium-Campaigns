@@ -4,6 +4,7 @@ import com.cerium.campaigns.core.CampaignManager;
 import com.cerium.campaigns.core.logic.SupplyCalculator;
 import com.cerium.campaigns.core.model.BlockCoord;
 import com.cerium.campaigns.core.model.Campaign;
+import com.cerium.campaigns.core.model.ConquestPoint;
 import com.cerium.campaigns.core.model.GameMode;
 import com.cerium.campaigns.core.model.GarrisonTier;
 import com.cerium.campaigns.core.model.PoI;
@@ -474,13 +475,21 @@ public final class CampaignCommands {
         }
         ctx.getSource().sendSuccess(() -> Component.literal("=== [" + campaign.id() + "] 거점 목록 ===").withStyle(ChatFormatting.GOLD), false);
         for (PoI poi : campaign.pois().values()) {
-            String owner = poi.ownerTeamId().orElse("중립");
-            GarrisonTier tier = SupplyCalculator.determineTier(poi.supplyStock(), campaign.config());
             BlockCoord c = poi.center();
-            ctx.getSource().sendSuccess(() -> Component.literal(String.format(
-                    "- %s (%s) (%d, %d, %d) r=%d | 소유: %s | %s | 보급고 %d개",
-                    poi.id(), poi.name(), c.x(), c.y(), c.z(), poi.radius(), owner, tier.name(), poi.supplyChests().size()
-            )).withStyle(ChatFormatting.WHITE), false);
+            ConquestPoint cp = poi.conquestPoint().orElse(null);
+            if (cp != null) {
+                String owner = cp.ownerTeamId().orElse("중립");
+                GarrisonTier tier = SupplyCalculator.determineTier(cp.supplyStock(), campaign.config());
+                ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+                        "- %s (%s) (%d, %d, %d) r=%d | 소유: %s | %s | 보급고 %d개",
+                        poi.id(), poi.name(), c.x(), c.y(), c.z(), poi.radius(), owner, tier.name(), cp.supplyChests().size()
+                )).withStyle(ChatFormatting.WHITE), false);
+            } else {
+                ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+                        "- %s (%s) (%d, %d, %d) r=%d | 역할: %d개",
+                        poi.id(), poi.name(), c.x(), c.y(), c.z(), poi.radius(), poi.roles().size()
+                )).withStyle(ChatFormatting.WHITE), false);
+            }
         }
         return campaign.pois().size();
     }
@@ -609,12 +618,14 @@ public final class CampaignCommands {
         if (!CampaignPermissions.canManagePoiSupply(ctx.getSource(), campaign, poi)) {
             throw error("본인 진영이 소유한 거점의 보급고만 동기화할 수 있습니다.");
         }
+        ConquestPoint cp = poi.conquestPoint()
+                .orElseThrow(() -> error("점령 거점 역할이 없는 PoI입니다: " + poiId));
         SupplyChestService supplyService = requireSupplyService();
 
         SupplyChestService.AbsorptionResult result = supplyService.absorbFromPoI(ctx.getSource().getServer(), campaign, poi);
         saveSilently(manager);
 
-        GarrisonTier tier = SupplyCalculator.determineTier(poi.supplyStock(), campaign.config());
+        GarrisonTier tier = SupplyCalculator.determineTier(cp.supplyStock(), campaign.config());
         ctx.getSource().sendSuccess(() -> Component.literal(String.format(
                 "[%s] 보급고 %d개 스캔 완료 | 흡수: 식량 +%.1f, 철 주괴 +%d, 철 블록 +%d | 현재 티어: %s",
                 poi.name(), result.chestsScanned(), result.foodAdded(),
@@ -627,16 +638,18 @@ public final class CampaignCommands {
         Campaign campaign = requireCampaign(requireManager(), StringArgumentType.getString(ctx, "id"));
         String poiId = StringArgumentType.getString(ctx, "poiId");
         PoI poi = campaign.getPoI(poiId).orElseThrow(() -> error("존재하지 않는 거점입니다: " + poiId));
+        ConquestPoint cp = poi.conquestPoint()
+                .orElseThrow(() -> error("점령 거점 역할이 없는 PoI입니다: " + poiId));
 
-        SupplyStock stock = poi.supplyStock();
+        SupplyStock stock = cp.supplyStock();
         GarrisonTier tier = SupplyCalculator.determineTier(stock, campaign.config());
-        int ownedCount = poi.ownerTeamId().map(campaign::countPoIsOwnedBy).orElse(0);
+        int ownedCount = cp.ownerTeamId().map(campaign::countPoIsOwnedBy).orElse(0);
         double upkeep = SupplyCalculator.calculateFoodUpkeepPerPoi(ownedCount, campaign.config());
 
         ctx.getSource().sendSuccess(() -> Component.literal(String.format(
                 "[%s 보급 현황] 티어: %s | 식량: %.1f (유지비 %.1f/주기) | 철 주괴: %d | 철 블록: %d | 보급고: %d개",
                 poi.name(), tier.name(), stock.foodPoints(), upkeep,
-                stock.ironIngots(), stock.ironBlocks(), poi.supplyChests().size()
+                stock.ironIngots(), stock.ironBlocks(), cp.supplyChests().size()
         )).withStyle(ChatFormatting.GOLD), false);
         return 1;
     }
