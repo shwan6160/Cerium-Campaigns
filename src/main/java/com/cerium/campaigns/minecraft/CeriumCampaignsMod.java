@@ -10,6 +10,7 @@ import com.cerium.campaigns.virtual.VirtualEntityManager;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -35,11 +36,13 @@ public final class CeriumCampaignsMod implements ModInitializer {
     private static final long VIRTUAL_SYNC_INTERVAL_TICKS = 5L;     // 0.25 seconds
     private static final long BEACON_BLINK_INTERVAL_TICKS = 10L;    // 0.5 seconds
     private static final long SUPPLY_POLL_INTERVAL_TICKS = 20L;     // 1 second
+    private static final long CONQUEST_TICK_INTERVAL_TICKS = 20L;   // 1 second
 
     private static CampaignManager campaignManager;
     private static VirtualEntityManager virtualEntityManager;
     private static PoIBeaconRenderer beaconRenderer;
     private static SupplyChestService supplyChestService;
+    private static ConquestRuntimeService conquestRuntimeService;
 
     @Override
     public void onInitialize() {
@@ -64,6 +67,22 @@ public final class CeriumCampaignsMod implements ModInitializer {
             }
         });
 
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> {
+            ConquestRuntimeService conquest = conquestRuntimeService;
+            CampaignManager manager = campaignManager;
+            if (conquest != null && manager != null) {
+                return !conquest.garrisonSpawner().shouldCancelDamage(entity, source, manager);
+            }
+            return true;
+        });
+
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+            ConquestRuntimeService conquest = conquestRuntimeService;
+            if (conquest != null) {
+                conquest.garrisonSpawner().onEntityRemoved(entity.getUUID());
+            }
+        });
+
         LOGGER.info("Cerium Campaigns initialized.");
     }
 
@@ -81,6 +100,10 @@ public final class CeriumCampaignsMod implements ModInitializer {
 
     public static Optional<SupplyChestService> supplyChestService() {
         return Optional.ofNullable(supplyChestService);
+    }
+
+    public static Optional<ConquestRuntimeService> conquestRuntimeService() {
+        return Optional.ofNullable(conquestRuntimeService);
     }
 
     private void onServerStarted(MinecraftServer server) {
@@ -107,6 +130,8 @@ public final class CeriumCampaignsMod implements ModInitializer {
         VirtualEntityManager vem = new VirtualEntityManager();
         PoIBeaconRenderer renderer = new PoIBeaconRenderer(vem);
         SupplyChestService supplyService = new SupplyChestService();
+        GarrisonSpawner garrisonSpawner = new GarrisonSpawner();
+        ConquestRuntimeService conquestService = new ConquestRuntimeService(supplyService, renderer, garrisonSpawner);
 
         scheduler.scheduleRepeating(TaskScope.GLOBAL, AUTO_SAVE_INTERVAL_TICKS, AUTO_SAVE_INTERVAL_TICKS, () -> {
             try {
@@ -129,10 +154,14 @@ public final class CeriumCampaignsMod implements ModInitializer {
         scheduler.scheduleRepeating(TaskScope.GLOBAL, SUPPLY_POLL_INTERVAL_TICKS, SUPPLY_POLL_INTERVAL_TICKS, () ->
                 supplyService.tickPeriodicSync(server, manager, Instant.now().getEpochSecond()));
 
+        scheduler.scheduleRepeating(TaskScope.GLOBAL, CONQUEST_TICK_INTERVAL_TICKS, CONQUEST_TICK_INTERVAL_TICKS, () ->
+                conquestService.tick(server, manager, 1.0));
+
         campaignManager = manager;
         virtualEntityManager = vem;
         beaconRenderer = renderer;
         supplyChestService = supplyService;
+        conquestRuntimeService = conquestService;
     }
 
     private void onServerTick(MinecraftServer server) {
@@ -143,15 +172,20 @@ public final class CeriumCampaignsMod implements ModInitializer {
     }
 
     private void onServerStopping(MinecraftServer server) {
+        ConquestRuntimeService conquest = conquestRuntimeService;
         PoIBeaconRenderer renderer = beaconRenderer;
         VirtualEntityManager vem = virtualEntityManager;
         CampaignManager manager = campaignManager;
 
+        conquestRuntimeService = null;
         beaconRenderer = null;
         virtualEntityManager = null;
         supplyChestService = null;
         campaignManager = null;
 
+        if (conquest != null) {
+            conquest.shutdown(server);
+        }
         if (renderer != null) {
             renderer.clear(server);
         }

@@ -8,6 +8,7 @@
     "Cerium"
   ],
   "license": "MIT",
+  "accessWidener": "cerium_campaigns.accesswidener",
   "environment": "*",
   "entrypoints": {
     "main": [
